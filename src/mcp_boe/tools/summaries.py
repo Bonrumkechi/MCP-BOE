@@ -18,6 +18,19 @@ from ..models.boe_models import validate_date_format, format_date_for_api
 logger = logging.getLogger(__name__)
 
 
+def _section_matches(seccion_codigo: str, section_filter: str) -> bool:
+    """Comprueba si el código de sección de un sumario casa con el filtro pedido.
+
+    La API del BOE devuelve las secciones II y V ya subdivididas ('2A', '2B',
+    '5A', '5B'), nunca como '2' o '5' a secas. Comparar por igualdad exacta hacía
+    que un filtro '5' (Anuncios, donde van las licitaciones) no casara con nada.
+    Comparamos por prefijo para admitir tanto '5' como '5A'.
+    """
+    if section_filter == 'all':
+        return True
+    return seccion_codigo.upper().startswith(section_filter.upper())
+
+
 class SummaryTools:
     """Herramientas para trabajar con sumarios del BOE y BORME."""
     
@@ -40,7 +53,7 @@ class SummaryTools:
                         },
                         "section_filter": {
                             "type": "string",
-                            "enum": ["all", "1", "2A", "2B", "3", "4", "5"],
+                            "enum": ["all", "1", "2A", "2B", "3", "4", "5", "5A", "5B"],
                             "default": "all",
                             "description": "Filtrar por sección específica (1=Disposiciones generales, 2A=Autoridades y personal, etc.)"
                         },
@@ -116,7 +129,7 @@ class SummaryTools:
                         },
                         "section_filter": {
                             "type": "string",
-                            "enum": ["all", "1", "2A", "2B", "3", "4", "5"],
+                            "enum": ["all", "1", "2A", "2B", "3", "4", "5", "5A", "5B"],
                             "default": "all",
                             "description": "Filtrar por sección específica"
                         },
@@ -581,7 +594,7 @@ class SummaryTools:
                 seccion_nombre = seccion.get('nombre', '')
                 
                 # Aplicar filtro de sección
-                if section_filter != 'all' and seccion_codigo != section_filter:
+                if not _section_matches(seccion_codigo, section_filter):
                     continue
 
                 departamentos = seccion.get('departamento', [])
@@ -873,7 +886,7 @@ class SummaryTools:
                 seccion_nombre = seccion.get('nombre', f'Sección {seccion_codigo}')
                 
                 # Aplicar filtro de sección
-                if section_filter != 'all' and seccion_codigo != section_filter:
+                if not _section_matches(seccion_codigo, section_filter):
                     continue
 
                 section_items = []
