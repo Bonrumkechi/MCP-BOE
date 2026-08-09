@@ -8,11 +8,23 @@ y lo devuelve listo para que el LLM lo analice.
 import io
 import logging
 from typing import Any, Dict, List
+from urllib.parse import urlparse
 
 import httpx
 from mcp.types import TextContent, Tool
 
 logger = logging.getLogger(__name__)
+
+# Dominios desde los que se permite descargar. Evita que un identificador o una
+# URL manipulada haga que el servidor descargue contenido de cualquier host.
+ALLOWED_HOSTS = {"boe.es", "www.boe.es"}
+
+
+def _is_allowed_url(url: str) -> bool:
+    """True si la URL es https y apunta a un dominio del BOE."""
+    parsed = urlparse(url)
+    return parsed.scheme == "https" and (parsed.hostname or "") in ALLOWED_HOSTS
+
 
 # Tamaño máximo de PDF que procesamos (10 MB)
 MAX_PDF_BYTES = 10 * 1024 * 1024
@@ -114,6 +126,9 @@ class DocumentTools:
     async def _resolve_url(self, source: str) -> str | None:
         """Convierte un identificador BOE o URL parcial en URL completa de PDF."""
         if source.startswith("http"):
+            if not _is_allowed_url(source):
+                logger.warning(f"URL rechazada (dominio no permitido): {source}")
+                return None
             return source
 
         # Normalizar: quitar extensión si la trae
@@ -181,6 +196,12 @@ class DocumentTools:
         ) as client:
             response = await client.get(url)
             response.raise_for_status()
+
+            # Tras seguir redirecciones, comprobar que seguimos en el BOE.
+            if not _is_allowed_url(str(response.url)):
+                raise ValueError(
+                    f"La descarga terminó fuera de boe.es ({response.url}); abortada."
+                )
 
             content_type = response.headers.get("content-type", "")
             if "pdf" not in content_type and not url.endswith(".pdf"):
